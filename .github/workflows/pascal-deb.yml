@@ -1,0 +1,96 @@
+name: Pascal deb (Ubuntu 26.04)
+
+# Fork-only workflow: builds the Ubuntu 26.04 amd64 .deb with CUDA 12.9 so NVENC
+# works on Pascal (sm_61), and publishes it as a GitHub release on this fork.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: pascal-deb
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Determine upstream version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags https://github.com/SunshineStream/Sunshine.git '+refs/tags/v*:refs/tags/v*'
+          upstream_tag="$(git describe --tags --abbrev=0 --match 'v*' HEAD)"
+          prerelease="$(gh release view "$upstream_tag" -R SunshineStream/Sunshine --json isPrerelease --jq .isPrerelease || echo false)"
+          echo "upstream_tag=$upstream_tag" >> "$GITHUB_OUTPUT"
+          echo "build_version=${upstream_tag#v}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${upstream_tag}-pascal" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "upstream_tag=$upstream_tag prerelease=$prerelease"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        run: |
+          docker buildx build . \
+            --file docker/debian.dockerfile \
+            --target sunshine \
+            --platform linux/amd64 \
+            --build-arg BASE=ubuntu \
+            --build-arg TAG=26.04 \
+            --build-arg BRANCH=main \
+            --build-arg BUILD_VERSION=${{ steps.version.outputs.build_version }} \
+            --build-arg COMMIT=${{ github.sha }} \
+            --progress plain \
+            --output type=local,dest=out
+          mkdir -p dist
+          cp out/artifacts/*.deb dist/
+          ls -l dist
+
+      - name: Verify Pascal (sm_61) kernels
+        run: |
+          strings out/usr/bin/sunshine | grep -m1 '\.target sm_61' || echo "no plain-text PTX for sm_61 (fatbin may be compressed)"
+          redist=https://developer.download.nvidia.com/compute/cuda/redist/cuda_cuobjdump/linux-x86_64
+          curl -fsSL "$redist/cuda_cuobjdump-linux-x86_64-12.9.82-archive.tar.xz" | tar xJ
+          ./cuda_cuobjdump-*/bin/cuobjdump --list-elf out/usr/bin/sunshine | tee cuobjdump.txt
+          grep -q 'sm_61' cuobjdump.txt || { echo "sm_61 not found in /usr/bin/sunshine"; exit 1; }
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          UPSTREAM_TAG: ${{ steps.version.outputs.upstream_tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          cd dist
+          sha256sum *.deb > SHA256SUMS
+          cat SHA256SUMS
+          flags=()
+          if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
+          gh release delete "$RELEASE_TAG" --cleanup-tag --yes -R "$GITHUB_REPOSITORY" || true
+          gh release create "$RELEASE_TAG" *.deb SHA256SUMS \
+            -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$RELEASE_TAG" \
+            --notes "Sunshine $UPSTREAM_TAG built for Ubuntu 26.04 amd64 with CUDA 12.9 (includes Pascal sm_61 for NVENC). Commit $GITHUB_SHA." \
+            "${flags[@]}"
