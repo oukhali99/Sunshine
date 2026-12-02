@@ -7,7 +7,7 @@ target_cmake_version="4.3.0"
 doxygen_min="1.10.0"
 _doxygen_min="${doxygen_min//\./_}"  # Convert dots to underscores for URL
 doxygen_max="1.12.0"
-default_cuda_version="13.5.0"
+default_cuda_version="12.9.1"
 default_cuda_system_minor_version="13.1"
 
 # Default value for arguments
@@ -70,7 +70,7 @@ function cuda_target_dir() {
 function use_cuda_redistributables() {
   # Use archives only for toolkit versions with a verified set of pins.
   [[ "$force_cuda_runfile" == 0 && "$cuda_system_package" == 0 &&
-     "$cuda_version" == "13.5.0" && ( "$architecture" == "x86_64" || "$architecture" == "$AARCH64" ) ]]
+     "$cuda_version" == "12.9.1" && ( "$architecture" == "x86_64" || "$architecture" == "$AARCH64" ) ]]
 }
 
 function cuda_local_toolkit_path() {
@@ -568,16 +568,12 @@ function install_cuda_redistributables() (
   mkdir -p -- "$target_dir"
 
   # Component versions and architecture-specific SHA-256 digests from
-  # https://developer.download.nvidia.com/compute/cuda/redist/redistrib_13.5.0.json
+  # https://developer.download.nvidia.com/compute/cuda/redist/redistrib_12.9.1.json
   # component:version:destination:x86_64_sha256:sbsa_sha256
   local -a components=(
-    "cuda_nvcc:13.5.37:root:ac41262734f3c62cd75a502081cfae093b03b846d7f9274d8b1eb41f83209b96:0c6756fdda5a4c5159dc5181788bd68c9d261e71d6f299ebb241185e113254a3"
-    "libnvvm:13.5.37:root:8dd4866e387f0ce2259e8dcc91bebdbb59f84c6d4505b3bba46ae91b9a11dd16:6c79308860d5eb47c6dd3693652a4d7cd430050438d31d5f036aa0b19583f2ea"
-    "cccl:13.3.5.0.6:target:5139f641e72df6b0c64ee9e68cabaeafa9a5e36a4b1f7d370a1dc0dac62dd72f:c308969d8ad6de704c3f8be9ccf5ff2c9b40dd6e23b43b6e4057d255779d5ada"
-    "cuda_crt:13.5.37:target:0df5c0ca27392152f370751c82b27ff1ab67661e4810cfc7248e2e03479c9ae0:65d373eead42f1544363027c9ee3e6e6eb223c27743749e84ce1e9595bc71b33"
-    "cuda_cudart:13.5.37:target:26ca1b8963ce1b73e0e77113c711730545cacaaee7233c0526477d96d4c621fe:9da80d6aa87f5bc46971c1343024f30a850aca9aac03da95219880aaf854154f"
-    "cuda_culibos:13.5.25:target:4c03a0e737f474923823687c93b43a0727e424dcbc53eb44fb116995c87df713:78d7ce9b78d69196b85fd1bfae591d7c1537393242c3a39e616ca8dfade68a99"
-    "libnvptxcompiler:13.5.37:target:e92761c2c83fdbe1c582aab568e684371c3023e88b7b4c6fb3d92e3feb160b67:8f5503e8a7ced0e676ce327eb83f5a1650b59f54d66e6cf704d2d4ee9583eb2d"
+    "cuda_nvcc:12.9.86:root:7a1a5b652e5ef85c82b721d10672fc9a2dbaab44e9bd3c65a69517bf53998c35:"
+    "cuda_cudart:12.9.79:target:1f6ad42d4f530b24bfa35894ccf6b7209d2354f59101fd62ec4a6192a184ce99:"
+    "cuda_cccl:12.9.27:target:8b1a5095669e94f2f9afd7715533314d418179e9452be61e2fde4c82a3e542aa:"
   )
 
   local start_seconds=$SECONDS
@@ -606,7 +602,7 @@ function install_cuda_redistributables() (
   done
 
   # nvcc expects this header under the target-specific include directory.
-  mv -- "${toolkit_dir}/include/fatbinary_section.h" "${target_dir}/include/"
+  cp -a -- "${toolkit_dir}/include/." "${target_dir}/include/"
   apply_cuda_patches "$toolkit_dir"
 
   # Publish the complete directory only after verification and extraction.
